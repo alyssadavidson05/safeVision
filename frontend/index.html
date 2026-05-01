@@ -85,6 +85,20 @@
       intervalId = setInterval(analyzeFrame, 1000);
     }
 
+    function stopCamera() {
+      if (intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+      }
+
+      output.textContent = "Stopped.";
+    }
+
     function getDepthText(value) {
       if (value === null || value === undefined) return "unknown";
 
