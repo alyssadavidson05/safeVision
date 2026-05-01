@@ -1,0 +1,146 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>SafeVision</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+      background: #111;
+      color: white;
+    }
+
+    h1 {
+      margin-bottom: 10px;
+    }
+
+    .layout {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    canvas {
+      border: 2px solid white;
+      max-width: 640px;
+      width: 100%;
+    }
+
+    video {
+      display: none;
+    }
+
+    button {
+      padding: 10px 16px;
+      margin-right: 8px;
+      cursor: pointer;
+    }
+
+    pre {
+      background: #222;
+      padding: 12px;
+      width: 420px;
+      max-height: 480px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>SafeVision</h1>
+  <p>Real-time object detection with relative depth estimation.</p>
+
+  <button id="startBtn">Start Camera</button>
+  <button id="stopBtn">Stop Camera</button>
+
+  <div class="layout">
+    <div>
+      <video id="video" autoplay playsinline></video>
+      <canvas id="canvas" width="640" height="480"></canvas>
+    </div>
+
+    <pre id="output">Waiting...</pre>
+  </div>
+
+  <script>
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const output = document.getElementById("output");
+
+    let stream = null;
+    let intervalId = null;
+
+    async function startCamera() {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: true,
+        audio: false
+      });
+
+      video.srcObject = stream;
+
+      intervalId = setInterval(analyzeFrame, 1000);
+    }
+
+    function getDepthText(value) {
+      if (value === null || value === undefined) return "unknown";
+
+      if (value > 0.70) return "close";
+      if (value > 0.40) return "medium";
+      return "far";
+    }
+
+    async function analyzeFrame() {
+      if (!stream) return;
+
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const blob = await new Promise(resolve => {
+        canvas.toBlob(resolve, "image/jpeg", 0.8);
+      });
+
+      const formData = new FormData();
+      formData.append("file", blob, "frame.jpg");
+
+      try {
+        const response = await fetch("http://localhost:8000/analyze", {
+          method: "POST",
+          body: formData
+        });
+
+        const data = await response.json();
+
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        for (const detection of data.detections) {
+          const [x1, y1, x2, y2] = detection.box;
+          const width = x2 - x1;
+          const height = y2 - y1;
+
+          const depthText = getDepthText(detection.relative_depth);
+
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = "lime";
+          ctx.strokeRect(x1, y1, width, height);
+
+          ctx.fillStyle = "lime";
+          ctx.font = "16px Arial";
+
+          const label = `${detection.label} ${(detection.score * 100).toFixed(0)}% | ${depthText}`;
+          ctx.fillText(label, x1, Math.max(y1 - 8, 20));
+        }
+
+        output.textContent = JSON.stringify(data, null, 2);
+      } catch (error) {
+        output.textContent = "Error calling backend:\n" + error;
+      }
+    }
+
+    document.getElementById("startBtn").addEventListener("click", startCamera);
+    document.getElementById("stopBtn").addEventListener("click", stopCamera);
+  </script>
+</body>
+</html>
